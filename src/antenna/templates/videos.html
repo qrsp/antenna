@@ -22,19 +22,13 @@
   <p>{{ "Fresh discoveries waiting for review." if state == "new" else "Saved signals already archived." }}</p>
 </section>
 
+{% if state == 'archived' and videos %}
 <form action="/videos/state" method="post">
-  <input type="hidden" name="state" value="{{ 'archived' if state == 'new' else 'new' }}">
-  <input type="hidden" name="return_state" value="{{ state }}">
+  <input type="hidden" name="state" value="new">
+  <input type="hidden" name="return_state" value="archived">
   <div class="bulkbar">
-    {% if state == 'new' and videos %}
-    <button class="button secondary" type="button" data-select-all>Select all</button>
-    {% endif %}
-    <button class="button" type="submit">
-      Mark {{ 'archived' if state == 'new' else 'new' }}
-    </button>
+    <button class="button" type="submit">Mark new</button>
   </div>
-
-  {% if videos %}
   <section class="video-grid" aria-label="Collected videos">
     {% for video in videos %}
     <article class="video-card">
@@ -60,18 +54,51 @@
     </article>
     {% endfor %}
   </section>
-  {% else %}
-  <section class="library-empty">
-    <h2>{{ "No new discoveries." if state == "new" else "No archived picks yet." }}</h2>
-    <p>{{ "Run a scan and Antenna will restock this queue." if state == "new" else "Mark new finds as archived to build your archive." }}</p>
-  </section>
-  {% endif %}
 </form>
+{% elif state == 'new' and videos %}
+<section class="video-grid" aria-label="Collected videos">
+  {% for video in videos %}
+  <article class="video-card">
+    <a class="thumb" href="{{ video.url }}" target="_blank" rel="noreferrer" aria-label="Open {{ video.title or video.video_id }}">
+      {% if video.thumbnail_path %}
+      <img src="/{{ video.thumbnail_path }}" alt="" loading="lazy" decoding="async">
+      {% else %}
+      <span class="no-thumb">No cover</span>
+      {% endif %}
+    </a>
+    <div class="video-main">
+      <h2><a href="{{ video.url }}" target="_blank" rel="noreferrer">{{ video.title or video.video_id }}</a></h2>
+      <p class="channel-name">{{ video.channel_name or video.channel_id or "Unknown channel" }}</p>
+      <div class="video-meta">
+        <span>{{ video.start_at | local_time if video.start_at else "No date yet" }}</span>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% else %}
+<section class="library-empty">
+  <h2>{{ "No new discoveries." if state == "new" else "No archived picks yet." }}</h2>
+  <p>{{ "Run a scan and Antenna will restock this queue." if state == "new" else "Mark new finds as archived to build your archive." }}</p>
+</section>
+{% endif %}
 
 {% if state == 'new' and total_count > 0 %}
-<form class="dangerbar" action="/videos/archive-all" method="post">
-  <button class="button" type="submit">Archive all {{ total_count }} finds</button>
-</form>
+<div class="dangerbar">
+  {% if videos %}
+  <form action="/videos/state" method="post">
+    <input type="hidden" name="state" value="archived">
+    <input type="hidden" name="return_state" value="new">
+    {% for video in videos %}
+    <input type="hidden" name="urls" value="{{ video.url }}">
+    {% endfor %}
+    <button class="button secondary" type="submit">Archive this page</button>
+  </form>
+  {% endif %}
+  <form action="/videos/archive-all" method="post">
+    <button class="button" type="submit">Archive all {{ total_count }} finds</button>
+  </form>
+</div>
 {% endif %}
 
 {% if total_pages > 1 %}
@@ -89,15 +116,4 @@
   {% endif %}
 </nav>
 {% endif %}
-
-<script>
-  const selectAllButton = document.querySelector("[data-select-all]");
-  if (selectAllButton) {
-    selectAllButton.addEventListener("click", () => {
-      document.querySelectorAll("input[name='urls']").forEach((input) => {
-        input.checked = true;
-      });
-    });
-  }
-</script>
 {% endblock %}

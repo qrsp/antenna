@@ -496,6 +496,10 @@ td {
   margin-top: 16px;
 }
 
+.dangerbar form {
+  margin: 0;
+}
+
 .button.secondary {
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
@@ -553,8 +557,8 @@ td {
 
 .video-card {
   position: relative;
-  display: grid;
-  grid-template-rows: auto auto 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   padding: 12px;
   overflow: hidden;
@@ -646,6 +650,16 @@ td {
   -webkit-line-clamp: 2;
   font-size: 16px;
   line-height: 1.35;
+}
+
+.video-card .video-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.video-card .video-meta {
+  margin-top: auto;
 }
 
 .channel-name {

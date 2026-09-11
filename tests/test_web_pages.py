@@ -379,3 +379,63 @@ def test_video_counts_api(tmp_path):
 
     assert response.status_code == 200
     assert response.json() == {"new": 1, "archived": 0}
+
+
+def test_new_page_renders_archive_this_page_and_no_checkboxes(tmp_path):
+    app = make_app(tmp_path)
+    client = TestClient(app)
+    for index in range(2):
+        app.state.db.save_youtube(
+            YoutubeMetadata(
+                url=f"https://www.youtube.com/watch?v=vid{index}",
+                video_id=f"vid{index}",
+                title=f"Video {index}",
+                channel_id=None,
+                channel_name=None,
+                start_at=utcnow(),
+                media_type=None,
+                status="public",
+                thumbnail_url=None,
+            ),
+            None,
+        )
+
+    response = client.get("/videos?state=new")
+
+    assert response.status_code == 200
+    assert "Archive this page" in response.text
+    assert "Archive all 2 finds" in response.text
+    assert "Select all" not in response.text
+    assert "Mark archived" not in response.text
+    assert '<input type="checkbox" name="urls"' not in response.text
+    assert '<input type="hidden" name="urls"' in response.text
+
+
+def test_archived_page_still_renders_mark_new_and_checkboxes(tmp_path):
+    app = make_app(tmp_path)
+    client = TestClient(app)
+    url = "https://www.youtube.com/watch?v=archivedvid"
+    app.state.db.save_youtube(
+        YoutubeMetadata(
+            url=url,
+            video_id="archivedvid",
+            title="Archived Video",
+            channel_id=None,
+            channel_name=None,
+            start_at=utcnow(),
+            media_type=None,
+            status="public",
+            thumbnail_url=None,
+        ),
+        None,
+    )
+    app.state.library.update_state([url], "archived")
+
+    response = client.get("/videos?state=archived")
+
+    assert response.status_code == 200
+    assert "Mark new" in response.text
+    assert '<input type="checkbox" name="urls"' in response.text
+    assert "Archive this page" not in response.text
+    assert "Archive all" not in response.text
+
