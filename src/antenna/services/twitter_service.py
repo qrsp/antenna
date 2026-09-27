@@ -12,6 +12,15 @@ from antenna.config import TWITTER_COOKIES_ENV, TwitterConfig
 from antenna.models import TweetRecord
 
 
+def _parse_cookie_header(value: str) -> dict[str, str]:
+    cookies: dict[str, str] = {}
+    for item in value.split(";"):
+        name, separator, cookie_value = item.strip().partition("=")
+        if separator and name:
+            cookies[name] = cookie_value
+    return cookies
+
+
 class TwitterRateLimitError(RuntimeError):
     pass
 
@@ -117,23 +126,33 @@ class TwitterService:
             return
         try:
             from tweety.http import Request
+            from tweety.transaction import find_on_demand_file
         except ImportError:
             return
 
         original_get_home_html = Request.get_home_html
+        twitter_cookies = _parse_cookie_header(self.config.cookies)
 
         async def get_home_html_with_responsive_web_fallback(request):
             headers = request._get_request_headers()
             headers.pop("authorization", None)
             try:
-                response = await request._session.request(method="GET", url="https://x.com/home", headers=headers)
+                previous_cookies = request._session.cookies
+                request._session.cookies = twitter_cookies
+                try:
+                    response = await request._session.request(
+                        method="GET",
+                        url="https://x.com/home",
+                        headers=headers,
+                    )
+                finally:
+                    request._session.cookies = previous_cookies
                 home_page = bs4.BeautifulSoup(response.content, "lxml")
-                text = str(home_page)
                 if (
                     response.status_code in range(200, 300)
-                    and "ondemand.s" in text
-                    and "twitter-site-verification" in text
-                    and "loading-x-anim" in text
+                    and find_on_demand_file(str(home_page))
+                    and home_page.select_one("[name='twitter-site-verification']")
+                    and home_page.select("[id^='loading-x-anim']")
                 ):
                     return home_page
             except Exception:

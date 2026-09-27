@@ -79,9 +79,10 @@ def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
     class FakeSession:
         def __init__(self):
             self.calls = []
+            self.cookies = {"existing": "cookie"}
 
         async def request(self, **kwargs):
-            self.calls.append(kwargs)
+            self.calls.append({**kwargs, "cookies": dict(self.cookies)})
             html = """
             <html>
               <head><meta name="twitter-site-verification" content="abc"></head>
@@ -103,15 +104,101 @@ def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
     TwitterService._tweety_patch_applied = False
     monkeypatch.setattr(Request, "get_home_html", fallback_get_home_html)
     try:
-        TwitterService(TwitterConfig())._patch_tweety_home_html()
+        TwitterService(
+            TwitterConfig(cookies="auth_token=secret; ct0=value=with=equals")
+        )._patch_tweety_home_html()
         request = FakeRequest()
 
         home_page = asyncio.run(Request.get_home_html(request))
 
         assert home_page.select_one("[name='twitter-site-verification']")
         assert request._session.calls == [
-            {"method": "GET", "url": "https://x.com/home", "headers": {"x-test": "1"}}
+            {
+                "method": "GET",
+                "url": "https://x.com/home",
+                "headers": {"x-test": "1"},
+                "cookies": {"auth_token": "secret", "ct0": "value=with=equals"},
+            }
         ]
+        assert request._session.cookies == {"existing": "cookie"}
+    finally:
+        monkeypatch.setattr(Request, "get_home_html", original_get_home_html)
+        TwitterService._tweety_patch_applied = False
+
+
+def test_tweety_home_html_patch_restores_cookies_before_fallback(monkeypatch):
+    from tweety.http import Request
+
+    original_get_home_html = Request.get_home_html
+    fallback_result = object()
+
+    async def fallback_get_home_html(self):
+        assert self._session.cookies == {"existing": "cookie"}
+        return fallback_result
+
+    class FakeSession:
+        def __init__(self):
+            self.cookies = {"existing": "cookie"}
+
+        async def request(self, **kwargs):
+            return SimpleNamespace(status_code=200, content=b"<html></html>")
+
+    class FakeRequest:
+        def __init__(self):
+            self._session = FakeSession()
+
+        def _get_request_headers(self):
+            return {"authorization": "Bearer token"}
+
+    TwitterService._tweety_patch_applied = False
+    monkeypatch.setattr(Request, "get_home_html", fallback_get_home_html)
+    try:
+        TwitterService(TwitterConfig(cookies="auth_token=secret"))._patch_tweety_home_html()
+        request = FakeRequest()
+
+        result = asyncio.run(Request.get_home_html(request))
+
+        assert result is fallback_result
+        assert request._session.cookies == {"existing": "cookie"}
+    finally:
+        monkeypatch.setattr(Request, "get_home_html", original_get_home_html)
+        TwitterService._tweety_patch_applied = False
+
+
+def test_tweety_home_html_patch_restores_cookies_after_request_error(monkeypatch):
+    from tweety.http import Request
+
+    original_get_home_html = Request.get_home_html
+    fallback_result = object()
+
+    async def fallback_get_home_html(self):
+        assert self._session.cookies == {"existing": "cookie"}
+        return fallback_result
+
+    class FakeSession:
+        def __init__(self):
+            self.cookies = {"existing": "cookie"}
+
+        async def request(self, **kwargs):
+            raise RuntimeError("request failed")
+
+    class FakeRequest:
+        def __init__(self):
+            self._session = FakeSession()
+
+        def _get_request_headers(self):
+            return {"authorization": "Bearer token"}
+
+    TwitterService._tweety_patch_applied = False
+    monkeypatch.setattr(Request, "get_home_html", fallback_get_home_html)
+    try:
+        TwitterService(TwitterConfig(cookies="auth_token=secret"))._patch_tweety_home_html()
+        request = FakeRequest()
+
+        result = asyncio.run(Request.get_home_html(request))
+
+        assert result is fallback_result
+        assert request._session.cookies == {"existing": "cookie"}
     finally:
         monkeypatch.setattr(Request, "get_home_html", original_get_home_html)
         TwitterService._tweety_patch_applied = False
