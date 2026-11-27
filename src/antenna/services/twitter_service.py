@@ -136,27 +136,27 @@ class TwitterService:
         async def get_home_html_with_responsive_web_fallback(request):
             headers = request._get_request_headers()
             headers.pop("authorization", None)
-            try:
-                previous_cookies = request._session.cookies
-                request._session.cookies = twitter_cookies
+            session = request._session
+            previous_cookies = session.cookies
+            for url, cookies in (
+                ("https://x.com/home", twitter_cookies),
+                ("https://x.com/i/jf/", previous_cookies),
+            ):
                 try:
-                    response = await request._session.request(
-                        method="GET",
-                        url="https://x.com/home",
-                        headers=headers,
-                    )
+                    session.cookies = cookies
+                    response = await session.request(method="GET", url=url, headers=headers)
+                    home_page = bs4.BeautifulSoup(response.content, "lxml")
+                    if (
+                        response.status_code in range(200, 300)
+                        and find_on_demand_file(str(home_page))
+                        and home_page.select_one("[name='twitter-site-verification']")
+                        and home_page.select("[id^='loading-x-anim']")
+                    ):
+                        return home_page
+                except Exception:
+                    continue
                 finally:
-                    request._session.cookies = previous_cookies
-                home_page = bs4.BeautifulSoup(response.content, "lxml")
-                if (
-                    response.status_code in range(200, 300)
-                    and find_on_demand_file(str(home_page))
-                    and home_page.select_one("[name='twitter-site-verification']")
-                    and home_page.select("[id^='loading-x-anim']")
-                ):
-                    return home_page
-            except Exception:
-                pass
+                    session.cookies = previous_cookies
             return await original_get_home_html(request)
 
         Request.get_home_html = get_home_html_with_responsive_web_fallback

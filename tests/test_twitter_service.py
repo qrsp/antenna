@@ -1,6 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from antenna.config import TwitterConfig
 from antenna.services.twitter_service import TwitterService
 
@@ -68,13 +70,14 @@ def test_fetch_tweets_without_max_tweets_keeps_all_newer_than_cutoff():
     assert [tweet.status_id for tweet in tweets] == [str(index) for index in range(150, 140, -1)]
 
 
-def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
+@pytest.mark.parametrize("home_result", ["usable", "missing_bundle", "request_error"])
+def test_tweety_home_html_patch_uses_first_usable_page(monkeypatch, home_result):
     from tweety.http import Request
 
     original_get_home_html = Request.get_home_html
 
     async def fallback_get_home_html(self):
-        raise AssertionError("fallback should not be used for responsive-web home")
+        raise AssertionError("Tweety's fallback ran despite a usable page")
 
     class FakeSession:
         def __init__(self):
@@ -83,6 +86,11 @@ def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
 
         async def request(self, **kwargs):
             self.calls.append({**kwargs, "cookies": dict(self.cookies)})
+            if kwargs["url"] == "https://x.com/home":
+                if home_result == "request_error":
+                    raise RuntimeError("request failed")
+                if home_result == "missing_bundle":
+                    return SimpleNamespace(status_code=200, content=b'<script type="module"></script>')
             html = """
             <html>
               <head><meta name="twitter-site-verification" content="abc"></head>
@@ -104,15 +112,13 @@ def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
     TwitterService._tweety_patch_applied = False
     monkeypatch.setattr(Request, "get_home_html", fallback_get_home_html)
     try:
-        TwitterService(
-            TwitterConfig(cookies="auth_token=secret; ct0=value=with=equals")
-        )._patch_tweety_home_html()
+        TwitterService(TwitterConfig(cookies="auth_token=secret; ct0=value=with=equals"))._patch_tweety_home_html()
         request = FakeRequest()
 
         home_page = asyncio.run(Request.get_home_html(request))
 
         assert home_page.select_one("[name='twitter-site-verification']")
-        assert request._session.calls == [
+        expected_calls = [
             {
                 "method": "GET",
                 "url": "https://x.com/home",
@@ -120,6 +126,16 @@ def test_tweety_home_html_patch_uses_responsive_web_home(monkeypatch):
                 "cookies": {"auth_token": "secret", "ct0": "value=with=equals"},
             }
         ]
+        if home_result != "usable":
+            expected_calls.append(
+                {
+                    "method": "GET",
+                    "url": "https://x.com/i/jf/",
+                    "headers": {"x-test": "1"},
+                    "cookies": {"existing": "cookie"},
+                }
+            )
+        assert request._session.calls == expected_calls
         assert request._session.cookies == {"existing": "cookie"}
     finally:
         monkeypatch.setattr(Request, "get_home_html", original_get_home_html)
@@ -134,13 +150,16 @@ def test_tweety_home_html_patch_restores_cookies_before_fallback(monkeypatch):
 
     async def fallback_get_home_html(self):
         assert self._session.cookies == {"existing": "cookie"}
+        assert self._session.urls == ["https://x.com/home", "https://x.com/i/jf/"]
         return fallback_result
 
     class FakeSession:
         def __init__(self):
             self.cookies = {"existing": "cookie"}
+            self.urls = []
 
         async def request(self, **kwargs):
+            self.urls.append(kwargs["url"])
             return SimpleNamespace(status_code=200, content=b"<html></html>")
 
     class FakeRequest:
