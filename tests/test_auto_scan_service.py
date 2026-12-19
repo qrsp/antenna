@@ -102,7 +102,7 @@ class NullYoutube:
         return []
 
 
-class NullThumbnails:
+class NullLibrary:
     pass
 
 
@@ -228,7 +228,7 @@ def test_scan_rate_limit_persists_resume_state_and_notifies_schedule_changed(tmp
     db.initialize()
     scheduler = SchedulerService(db, config)
     twitter = RateLimitOnTwitter("limited_account")
-    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullThumbnails())
+    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullLibrary())
     notifications = []
     scanner.set_schedule_changed_callback(lambda: notifications.append("changed"))
 
@@ -253,7 +253,7 @@ def test_scan_fail_fast_when_twitter_client_is_unavailable(tmp_path):
     db.initialize()
     scheduler = SchedulerService(db, config)
     twitter = BrokenClientTwitter()
-    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullThumbnails())
+    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullLibrary())
 
     result = scanner.run(force=True)
 
@@ -273,7 +273,7 @@ def test_scan_can_be_cancelled_while_running(tmp_path):
     db.initialize()
     scheduler = SchedulerService(db, config)
     twitter = BlockingTwitter()
-    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullThumbnails())
+    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullLibrary())
 
     result = scanner.start(force=True)
     assert result["status"] == "running"
@@ -310,7 +310,7 @@ def test_scan_after_expired_pause_can_defer_all_accounts_by_minimum_interval(tmp
     db.initialize()
     scheduler = SchedulerService(db, config)
     twitter = EmptyTwitter()
-    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullThumbnails())
+    scanner = ScanService(settings, db, scheduler, twitter, NullYoutube(), NullLibrary())
     now = utcnow()
 
     for account in accounts:

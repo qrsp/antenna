@@ -8,8 +8,8 @@ from typing import Any
 from antenna.config import Settings
 from antenna.db import Database, db_to_dt, utcnow
 from antenna.logging_util import get_logger
+from antenna.services.library_service import LibraryService
 from antenna.services.scheduler_service import SchedulerService
-from antenna.services.thumbnail_service import ThumbnailService
 from antenna.services.twitter_service import TwitterClientUnavailableError, TwitterRateLimitError, TwitterService
 from antenna.services.youtube_service import YoutubeMetadataUnavailable, YoutubeService
 
@@ -28,14 +28,14 @@ class ScanService:
         scheduler: SchedulerService,
         twitter: TwitterService,
         youtube: YoutubeService,
-        thumbnails: ThumbnailService,
+        library: LibraryService,
     ):
         self.settings = settings
         self.db = db
         self.scheduler = scheduler
         self.twitter = twitter
         self.youtube = youtube
-        self.thumbnails = thumbnails
+        self.library = library
         self.logger = get_logger("antenna.scan")
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
@@ -225,8 +225,7 @@ class ScanService:
         for url in youtube_urls:
             try:
                 metadata = self.youtube.fetch_metadata(url)
-                thumbnail_path = self.thumbnails.download(metadata.video_id, metadata.thumbnail_url)
-                self.db.save_youtube(metadata, thumbnail_path)
+                self.library.save_video(metadata)
                 stats["youtube_saved"] += 1
             except YoutubeMetadataUnavailable as exc:
                 stats["errors"] += 1

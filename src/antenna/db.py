@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from antenna.config import Settings
-from antenna.models import LIBRARY_NEW, VALID_LIBRARY_STATES, TweetRecord, YoutubeMetadata
+from antenna.models import LIBRARY_ARCHIVED, LIBRARY_NEW, VALID_LIBRARY_STATES, TweetRecord, YoutubeMetadata
 
 
 def utcnow() -> datetime:
@@ -311,10 +311,10 @@ class Database:
     def save_tweets(self, tweets: list[TweetRecord]) -> int:
         return len(tweets)
 
-    def save_youtube(self, item: YoutubeMetadata, thumbnail_path: str | None) -> None:
+    def save_youtube(self, item: YoutubeMetadata, thumbnail_path: str | None) -> str:
         now = dt_to_db(utcnow())
         with self.connect() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 """
                 INSERT INTO youtube (
                     url, video_id, title, channel_id, channel_name, start_at, media_type,
@@ -329,8 +329,10 @@ class Database:
                     start_at = excluded.start_at,
                     media_type = excluded.media_type,
                     status = excluded.status,
-                    thumbnail_path = COALESCE(excluded.thumbnail_path, youtube.thumbnail_path),
+                    thumbnail_path = CASE WHEN youtube.library_state = 'new'
+                        THEN COALESCE(excluded.thumbnail_path, youtube.thumbnail_path) END,
                     updated_at = excluded.updated_at
+                RETURNING library_state
                 """,
                 (
                     item.url,
@@ -347,6 +349,15 @@ class Database:
                     now,
                 ),
             )
+            return cursor.fetchone()["library_state"]
+
+    def attach_thumbnail(self, url: str, video_id: str, path: str) -> bool:
+        with self.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE youtube SET thumbnail_path = ? WHERE url = ? AND video_id = ? AND library_state = ?",
+                (path, url, video_id, LIBRARY_NEW),
+            )
+            return cursor.rowcount == 1
 
     def list_videos(
         self,
@@ -393,28 +404,31 @@ class Database:
         return int(row["count"])
 
     def update_video_state(self, urls: list[str], state: str) -> int:
-        if state not in VALID_LIBRARY_STATES:
-            raise ValueError("invalid library state")
-        if not urls:
-            return 0
-        now = dt_to_db(utcnow())
-        with self.connect() as conn:
-            count = 0
-            for url in urls:
-                cursor = conn.execute(
-                    "UPDATE youtube SET library_state = ?, updated_at = ? WHERE url = ?",
-                    (state, now, url),
-                )
-                count += cursor.rowcount
-        return count
+        return len(self.change_video_state(state, urls=urls))
 
     def update_all_video_state(self, from_state: str, to_state: str) -> int:
-        if from_state not in VALID_LIBRARY_STATES or to_state not in VALID_LIBRARY_STATES:
+        return len(self.change_video_state(to_state, from_state=from_state))
+
+    def change_video_state(
+        self, state: str, *, urls: list[str] | None = None, from_state: str | None = None
+    ) -> list[sqlite3.Row]:
+        if state not in VALID_LIBRARY_STATES or (from_state is not None and from_state not in VALID_LIBRARY_STATES):
             raise ValueError("invalid library state")
-        now = dt_to_db(utcnow())
+        if (urls is None) == (from_state is None):
+            raise ValueError("specify urls or from_state")
+        sql = """
+            UPDATE youtube SET library_state = ?, updated_at = ?,
+                thumbnail_path = CASE WHEN ? = ? THEN NULL ELSE thumbnail_path END
+        """
+        params = (state, dt_to_db(utcnow()), state, LIBRARY_ARCHIVED)
         with self.connect() as conn:
-            cursor = conn.execute(
-                "UPDATE youtube SET library_state = ?, updated_at = ? WHERE library_state = ?",
-                (to_state, now, from_state),
-            )
-            return cursor.rowcount
+            if urls is None:
+                return conn.execute(
+                    sql + " WHERE library_state = ? RETURNING url, video_id, thumbnail_path", (*params, from_state)
+                ).fetchall()
+            rows = []
+            for url in dict.fromkeys(urls):
+                rows.extend(
+                    conn.execute(sql + " WHERE url = ? RETURNING url, video_id, thumbnail_path", (*params, url))
+                )
+            return rows

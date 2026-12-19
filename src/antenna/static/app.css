@@ -549,7 +549,7 @@ td {
 
 .video-row {
   display: grid;
-  grid-template-columns: 32px 168px 1fr;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
   padding: 12px;
@@ -572,13 +572,14 @@ td {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 42%);
 }
 
-.card-topline {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
+.video-row .video-main h2 {
+  margin-bottom: 3px;
+  font-size: 16px;
+}
+
+.archive-date {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .check {
@@ -789,7 +790,12 @@ dd {
   }
 
   .video-row {
-    grid-template-columns: 28px 1fr;
+    grid-template-columns: 28px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .archive-date {
+    grid-column: 2;
   }
 
   .thumb {

@@ -34,8 +34,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     youtube = YoutubeService()
     thumbnails = ThumbnailService(settings)
     twitter = TwitterService(settings.twitter)
-    library = LibraryService(db)
-    scanner = ScanService(settings, db, scheduler, twitter, youtube, thumbnails)
+    library = LibraryService(db, youtube, thumbnails)
+    scanner = ScanService(settings, db, scheduler, twitter, youtube, library)
     auto_scanner = AutoScanService(scanner, scheduler)
     scanner.set_schedule_changed_callback(auto_scanner.wake)
 

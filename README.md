@@ -87,7 +87,7 @@ http://127.0.0.1:8000
 - `/`：Dashboard，顯示新影片數、封存影片數、最近掃描與下次掃描時間
 - `/accounts`：帳號掃描狀態，可查看每個帳號的最近掃描、最近推文與下次掃描時間
 - `/videos?state=new`：新影片 review queue
-- `/videos?state=archived`：已封存影片
+- `/videos?state=archived`：已封存影片的文字列表。封存時會刪除本機縮圖，保留影片資料。使用 Mark new 時會嘗試重新下載縮圖，失敗時顯示 No cover。
 - `/settings`：目前載入的設定與排程暫停狀態
 
 ## API

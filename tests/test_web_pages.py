@@ -1,5 +1,8 @@
 from datetime import timedelta
+from urllib.parse import quote
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from antenna.app import create_app
@@ -435,7 +438,121 @@ def test_archived_page_still_renders_mark_new_and_checkboxes(tmp_path):
 
     assert response.status_code == 200
     assert "Mark new" in response.text
+    assert 'class="video-list"' in response.text
+    assert 'class="thumb"' not in response.text
+    assert "No cover" not in response.text
+    assert "Archived Video" in response.text
     assert '<input type="checkbox" name="urls"' in response.text
     assert "Archive this page" not in response.text
     assert "Archive all" not in response.text
 
+
+def add_video(app, video_id):
+    item = YoutubeMetadata(
+        url=f"https://www.youtube.com/watch?v={video_id}",
+        video_id=video_id,
+        title=f"Video {video_id}",
+        channel_id=None,
+        channel_name="Channel",
+        start_at=utcnow(),
+        media_type=None,
+        status="public",
+        thumbnail_url=f"https://example.com/{video_id}.jpg",
+    )
+    path = app.state.library.thumbnails.directory / f"{video_id}.jpg"
+    path.write_bytes(b"original")
+    app.state.db.save_youtube(item, f"static/thumbnails/{path.name}")
+    return item, path
+
+
+@pytest.mark.parametrize("action", ["single", "bulk", "page", "all"])
+def test_archive_removes_only_selected_thumbnails(tmp_path, action):
+    app = make_app(tmp_path)
+    client = TestClient(app)
+    first, first_file = add_video(app, "first")
+    second, second_file = add_video(app, "second")
+    _, third_file = add_video(app, "third")
+    urls = [first.url, second.url]
+    if action == "single":
+        response = client.patch(f"/api/videos/{quote(first.url, safe='')}/state", json={"state": "archived"})
+        assert response.json() == {"updated": 1}
+    elif action == "bulk":
+        response = client.patch("/api/videos/state", json={"state": "archived", "urls": urls})
+        assert response.json() == {"updated": 2}
+    elif action == "page":
+        response = client.post("/videos/state", data={"urls": urls, "state": "archived"})
+        assert response.status_code == 200
+    else:
+        response = client.post("/videos/archive-all")
+        assert response.status_code == 200
+
+    assert not first_file.exists()
+    assert second_file.exists() == (action == "single")
+    assert third_file.exists() == (action != "all")
+    rows = client.get("/api/videos?state=archived").json()
+    assert len(rows) == {"single": 1, "bulk": 2, "page": 2, "all": 3}[action]
+    assert all(row["thumbnail_path"] is None for row in rows)
+    assert all(row["thumbnail_path"] for row in app.state.db.list_videos("new"))
+
+
+@pytest.mark.parametrize("failure", [None, "metadata", "download"])
+def test_mark_new_restores_cover_when_available(tmp_path, monkeypatch, failure):
+    app = make_app(tmp_path)
+    item, path = add_video(app, "restore")
+    path.unlink()
+    app.state.library.update_state([item.url], "archived")
+
+    def fetch(url):
+        assert url == item.url
+        if failure == "metadata":
+            raise RuntimeError("video unavailable")
+        return item
+
+    def get(url, timeout):
+        assert url == item.thumbnail_url
+        return httpx.Response(404 if failure else 200, content=b"restored", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(app.state.library.youtube, "fetch_metadata", fetch)
+    monkeypatch.setattr(httpx, "get", get)
+    response = TestClient(app).post("/videos/state", data={"state": "new", "urls": [item.url]})
+    assert response.status_code == 200
+    row = app.state.db.list_videos("new")[0]
+    if failure:
+        assert not path.exists()
+        assert row["thumbnail_path"] is None
+        assert "No cover" in response.text
+    else:
+        assert path.read_bytes() == b"restored"
+        assert row["thumbnail_path"] == "static/thumbnails/restore.jpg"
+
+
+def test_scan_does_not_restore_archived_thumbnail(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    item, path = add_video(app, "race")
+    path.unlink()
+    library = app.state.library
+
+    def archive_during_request(url, timeout):
+        library.update_state([item.url], "archived")
+        return httpx.Response(200, content=b"late", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", archive_during_request)
+    library.save_video(item)
+    assert not path.exists()
+    monkeypatch.setattr(library.thumbnails, "download", lambda *_: pytest.fail("archived download"))
+    library.save_video(item)
+    assert app.state.db.list_videos("archived")[0]["thumbnail_path"] is None
+    assert not path.exists()
+
+
+def test_archive_commits_before_failed_delete(tmp_path, monkeypatch, caplog):
+    app = make_app(tmp_path)
+    item, _ = add_video(app, "failed")
+
+    def fail_remove(video_id):
+        assert app.state.db.list_videos("archived")[0]["thumbnail_path"] is None
+        raise PermissionError("cannot unlink")
+
+    monkeypatch.setattr(app.state.library.thumbnails, "remove", fail_remove)
+    assert app.state.library.update_state([item.url], "archived") == 1
+    assert "cannot delete thumbnail" in caplog.text

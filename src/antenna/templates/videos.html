@@ -29,28 +29,17 @@
   <div class="bulkbar">
     <button class="button" type="submit">Mark new</button>
   </div>
-  <section class="video-grid" aria-label="Collected videos">
+  <section class="video-list" aria-label="Archived videos">
     {% for video in videos %}
-    <article class="video-card">
-      <div class="card-topline">
-        <label class="check" aria-label="Select {{ video.title or video.video_id }}">
-          <input type="checkbox" name="urls" value="{{ video.url }}">
-        </label>
-      </div>
-      <a class="thumb" href="{{ video.url }}" target="_blank" rel="noreferrer" aria-label="Open {{ video.title or video.video_id }}">
-        {% if video.thumbnail_path %}
-        <img src="/{{ video.thumbnail_path }}" alt="" loading="lazy" decoding="async">
-        {% else %}
-        <span class="no-thumb">No cover</span>
-        {% endif %}
-      </a>
+    <article class="video-row">
+      <label class="check" aria-label="Select {{ video.title or video.video_id }}">
+        <input type="checkbox" name="urls" value="{{ video.url }}">
+      </label>
       <div class="video-main">
         <h2><a href="{{ video.url }}" target="_blank" rel="noreferrer">{{ video.title or video.video_id }}</a></h2>
         <p class="channel-name">{{ video.channel_name or video.channel_id or "Unknown channel" }}</p>
-        <div class="video-meta">
-          <span>{{ video.start_at | local_time if video.start_at else "No date yet" }}</span>
-        </div>
       </div>
+      <div class="archive-date">{{ video.start_at | local_time if video.start_at else "No date yet" }}</div>
     </article>
     {% endfor %}
   </section>
